@@ -1,12 +1,12 @@
 <?php
 ###############################################################################
 ##
-##  PURPOSE:  Generate an easy to remember temporary password.
+##  [original] PURPOSE:  Generate an easy to remember temporary password.
 ##
 ##  AUTHOR:   JustAnotherSysadmin
 ##  
 ##  CREATED ON:  2019-08-08
-##  LAST UPDATED: 2026-07-17
+##  LAST UPDATED: 2026-12-01: added DISA STIG-Compliant Password Generator
 ##
 ##
 ###############################
@@ -76,14 +76,13 @@ function getRandomSymbol() {
         return $mychar;
 } //getRandomSymbol();
 
-function getRandomNum() {
-        $znum = rand(0, 9);
-        return $znum;
-}
-
-function getRandomNum6() {
-        $znum = rand(100000, 999999);
-        return $znum;
+function getRandomNum($length = 1) {
+	//return 4;
+	$znum = '';
+	for ($i = 0; $i < $length; $i++) { 
+		$znum .= random_int(0, 9); 
+	}
+	return $znum;
 }
 
 function getRandomUnicode() {
@@ -116,6 +115,117 @@ function getMyRandomPass() {
         return $mypass;
 }
 
+#################################################################################################################
+# DISA STIG-Compliant Password Generator
+# Meets requirements per STIG controls V-220712, V-220713, V-220714, V-220715
+#################################################################################################################
+
+
+function generateSTIGPassword(int $length = 15): string
+{
+    if ($length < 15) {
+        throw new InvalidArgumentException('STIG requires a minimum password length of 15 characters.');
+    }
+
+    $uppercase  = 'ABCDEFGHJKLMNPQRSTUVWXYZ';   // Removed I, O (visually ambiguous)
+    $lowercase  = 'abcdefghjkmnpqrstuvwxyz';     // Removed i, l, o
+    $digits     = '23456789';                     // Removed 0, 1 (visually ambiguous)
+    $special    = '!@#$%^&*()-_=+[]{}|;:,.<>?';
+
+    $allChars = $uppercase . $lowercase . $digits . $special;
+
+    while (true) {
+        $password = [];
+
+        // Guarantee at least one character from each required class
+        $password[] = $uppercase[random_int(0, strlen($uppercase) - 1)];
+        $password[] = $uppercase[random_int(0, strlen($uppercase) - 1)];
+        $password[] = $lowercase[random_int(0, strlen($lowercase) - 1)];
+        $password[] = $lowercase[random_int(0, strlen($lowercase) - 1)];
+        $password[] = $digits[random_int(0, strlen($digits) - 1)];
+        $password[] = $digits[random_int(0, strlen($digits) - 1)];
+        $password[] = $special[random_int(0, strlen($special) - 1)];
+        $password[] = $special[random_int(0, strlen($special) - 1)];
+
+        // Fill remaining positions with random characters from all classes
+        for ($i = count($password); $i < $length; $i++) {
+            $password[] = $allChars[random_int(0, strlen($allChars) - 1)];
+        }
+
+        // Shuffle to remove predictable positioning of required characters
+        shuffle($password);
+
+        $candidate = implode('', $password);
+
+        if (isSTIGCompliant($candidate)) {
+            return $candidate;
+        }
+        // If it fails validation (e.g. consecutive chars), loop and try again
+    }
+}
+
+function isSTIGCompliant(string $password): bool
+{
+    // 1. Minimum length of 15
+    if (strlen($password) < 15) {
+        return false;
+    }
+
+    // 2. At least 1 uppercase letter
+    if (!preg_match('/[A-Z]/', $password)) {
+        return false;
+    }
+
+    // 3. At least 1 lowercase letter
+    if (!preg_match('/[a-z]/', $password)) {
+        return false;
+    }
+
+    // 4. At least 1 digit
+    if (!preg_match('/[0-9]/', $password)) {
+        return false;
+    }
+
+    // 5. At least 1 special character
+    if (!preg_match('/[^A-Za-z0-9]/', $password)) {
+        return false;
+    }
+
+    // 6. No more than 2 consecutive identical characters
+    if (preg_match('/(.)\1{2,}/', $password)) {
+        return false;
+    }
+
+    // 7. No character class exceeds 50% of total length (organizational best practice)
+    $len = strlen($password);
+    $maxAllowed = (int) floor($len * 0.50);
+
+    preg_match_all('/[A-Z]/', $password, $upper);
+    preg_match_all('/[a-z]/', $password, $lower);
+    preg_match_all('/[0-9]/', $password, $nums);
+    preg_match_all('/[^A-Za-z0-9]/', $password, $spec);
+
+    if (count($upper[0]) > $maxAllowed) return false;
+    if (count($lower[0]) > $maxAllowed) return false;
+    if (count($nums[0])  > $maxAllowed) return false;
+    if (count($spec[0])  > $maxAllowed) return false;
+
+    return true;
+}
+
+function printPasswordReport(string $password): void
+{
+    // Encode < and > (and other HTML special chars) so they render safely in a browser
+    $safe = htmlspecialchars($password, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+    echo "Generated Password : {$safe}\n";
+    echo "Length             : " . strlen($password) . "\n";
+    echo "Uppercase          : " . preg_match_all('/[A-Z]/', $password) . "\n";
+    echo "Lowercase          : " . preg_match_all('/[a-z]/', $password) . "\n";
+    echo "Digits             : " . preg_match_all('/[0-9]/', $password) . "\n";
+    echo "Special Characters : " . preg_match_all('/[^A-Za-z0-9]/', $password) . "\n";
+    echo "STIG Compliant     : " . (isSTIGCompliant($password) ? 'YES' : 'NO') . "\n";
+}
 
 
 
@@ -131,7 +241,7 @@ function getMyRandomPass() {
 
 
 
-$myColumnsCount = "6";
+$myColumnsCount = "3";
 $myRowsCount = "30";
 
 echo "<!DOCTYPE html>
@@ -199,7 +309,6 @@ echo "
         </tr>
 ";
 
-$myColumnsCount = "6";
 $myRowsCount = "2";
 
 # random numbers
@@ -209,11 +318,71 @@ for ($i = 1; $i <= $myRowsCount; $i++) {
         # columns
         for ($y = 1; $y <= $myColumnsCount; $y++) {
                 echo "          <td>";
-                echo "<span class=\"myPass\">".getRandomNum6()."</span></td>\n";
+                echo "<span class=\"myPass\">".getRandomNum(6)."</span></td>\n";
         } //columns
         echo "        </tr>\n";
 } //rows
 
+
+
+###########################################################################
+
+
+echo "
+        <tr>
+          <th colspan=\"".$myColumnsCount."\" class=\"myTitle\">Random 9 digit PINs</th>
+        </tr>
+";
+
+$myRowsCount = "2";
+
+# random numbers
+# rows
+for ($i = 1; $i <= $myRowsCount; $i++) {
+        echo "        <tr>\n";
+        # columns
+        for ($y = 1; $y <= $myColumnsCount; $y++) {
+                echo "          <td>";
+                echo "<span class=\"myPass\">".getRandomNum(9)."</span></td>\n";
+        } //columns
+        echo "        </tr>\n";
+} //rows
+
+
+###########################################################################
+
+echo "
+        <tr>
+          <th colspan=\"".$myColumnsCount."\" class=\"myTitle\">DISA STIG Compliant</th>
+        </tr>
+";
+
+$myRowsCount = "2";
+
+# random numbers
+# rows
+for ($i = 1; $i <= $myRowsCount; $i++) {
+        echo "        <tr>\n";
+        # columns
+        for ($y = 1; $y <= $myColumnsCount; $y++) {
+                echo "          <td>";
+		echo "<span class=\"myPass\"><code>";
+try {
+    $password = generateSTIGPassword(16); // 16-char password (minimum is 15)
+    #printPasswordReport($password);
+ 
+    // Encode < and > (and other HTML special chars) so they render safely in a browser
+    $safe = htmlspecialchars($password, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+ 
+    echo $safe;
+} catch (Exception $e) {
+    echo 'Error: ' . $e->getMessage() . "\n";
+}
+
+		echo "</code></span></td>\n";
+        } //columns
+        echo "        </tr>\n";
+} //rows
 
 
 
@@ -228,7 +397,6 @@ echo "
         </tr>
 ";
 
-$myColumnsCount = "6";
 $myRowsCount = "20";
 
 # Random passwords
@@ -256,7 +424,6 @@ echo "
 ";
 
 
-$myColumnsCount = "6";
 $myRowsCount = "5";
 
 # Random passwords with Unicode
